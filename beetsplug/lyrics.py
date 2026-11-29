@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from beets.logging import BeetsLogger as Logger
 
     from ._typing import (
+        DeepLAPI,
         GeniusAPI,
         GoogleCustomSearchAPI,
         JSONDict,
@@ -1094,6 +1095,60 @@ class Translator(LyricsRequestHandler):
         return lyrics
 
 
+@dataclass
+class DeepLTranslator(Translator):
+    """Translate lyrics with the DeepL API.
+
+    Keys of DeepL's free plan end in ``:fx`` and only work on the free server,
+    so the server is chosen from the key.
+    """
+
+    FREE_URL = "https://api-free.deepl.com/v2/translate"
+    PRO_URL = "https://api.deepl.com/v2/translate"
+    #: DeepL accepts at most this many texts in one request.
+    BATCH_SIZE = 50
+
+    SERVICE: ClassVar[str] = "DeepL"
+    ERROR_BY_STATUS: ClassVar[dict[int, type[TranslatorHTTPError]]] = {
+        HTTPStatus.FORBIDDEN: InvalidAPIKeyError,
+        456: QuotaExceededError,
+    }
+
+    def __post_init__(self) -> None:
+        self.TRANSLATE_URL = (
+            self.FREE_URL if self.api_key.endswith(":fx") else self.PRO_URL
+        )
+
+    def get_translations(self, texts: Iterable[str]) -> list[str]:
+        """Return translations for the given texts.
+
+        Each unique line is sent as a separate text, so DeepL keeps the lines
+        apart and there is no separator that could get translated. Blank lines
+        are not sent.
+        """
+        texts = list(texts)
+        unique_texts = list(dict.fromkeys(t for t in texts if t.strip()))
+        translations: list[str] = []
+        for start in range(0, len(unique_texts), self.BATCH_SIZE):
+            batch = unique_texts[start : start + self.BATCH_SIZE]
+            data: DeepLAPI.Response = self.post_json(
+                self.TRANSLATE_URL,
+                # The key goes in a header, never in the URL, which is logged.
+                headers={"Authorization": f"DeepL-Auth-Key {self.api_key}"},
+                json={"text": batch, "target_lang": self.to_language},
+            )
+            if len(data["translations"]) != len(batch):
+                # Reported as a response that could not be understood.
+                raise IndexError(
+                    f"{len(batch)} lines sent, but"
+                    f" {len(data['translations'])} translations received"
+                )
+            translations.extend(t["text"] for t in data["translations"])
+
+        trans_by_text = dict(zip(unique_texts, translations))
+        return [trans_by_text.get(t, "") for t in texts]
+
+
 class LRCMux(Backend):
     """Fetch lyrics from the lrcmux API."""
 
@@ -1223,7 +1278,10 @@ BACKEND_BY_NAME = {
 }
 
 #: Translation providers that can be chosen with ``translate.provider``.
-TRANSLATOR_BY_NAME: dict[str, type[Translator]] = {"azure": Translator}
+TRANSLATOR_BY_NAME: dict[str, type[Translator]] = {
+    "azure": Translator,
+    "deepl": DeepLTranslator,
+}
 DEFAULT_TRANSLATOR = "azure"
 
 
