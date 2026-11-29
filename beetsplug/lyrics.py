@@ -1055,6 +1055,10 @@ class Translator(LyricsRequestHandler):
         trans_by_text = dict(zip(unique_texts, translations))
         return [trans_by_text.get(t, "") for t in texts]
 
+    def is_target_language(self, language: str | None) -> bool:
+        """Return whether lyrics in ``language`` are already in the target."""
+        return language == self.to_language
+
     def translate(self, lyrics: Lyrics, old_lyrics: Lyrics) -> Lyrics:
         """Translate the given lyrics to the target language.
 
@@ -1071,7 +1075,7 @@ class Translator(LyricsRequestHandler):
             self.info("🔵 Translations already exist")
             return old_lyrics
 
-        if (lyrics_language := lyrics.language) == self.to_language:
+        if self.is_target_language(lyrics_language := lyrics.language):
             self.info(
                 "🔵 Lyrics are already in the target language {.to_language}",
                 self,
@@ -1156,6 +1160,30 @@ class DeepLTranslator(Translator):
             )
 
         return deepl_code
+
+    def is_target_language(self, language: str | None) -> bool:
+        """Return whether lyrics in ``language`` are already in the target.
+
+        Language detection gives a plain code such as ``EN`` or ``PT``, while
+        the target may name a variant such as ``EN-GB`` or ``PT-BR``. A plain
+        code matches every variant of its language, but two different
+        variants, such as Simplified and Traditional Chinese, do not match.
+        """
+        if not language:
+            return False
+
+        def variant_code(code: str) -> str:
+            return (
+                self.LANGUAGE_ALIASES.get(code, code) if "-" in code else code
+            )
+
+        lang, target = variant_code(language), variant_code(self.to_language)
+        lang_base, _, lang_variant = lang.partition("-")
+        target_base, _, target_variant = target.partition("-")
+        return lang_base == target_base and (
+            lang_variant == target_variant
+            or not (lang_variant and target_variant)
+        )
 
     def get_translations(self, texts: Iterable[str]) -> list[str]:
         """Return translations for the given texts.

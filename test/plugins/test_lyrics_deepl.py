@@ -173,6 +173,67 @@ class TestTranslate:
         assert result == [line.upper() for line in lines]
 
 
+class TestSameLanguage:
+    """Lyrics already in the target language are left alone (defect D-05)."""
+
+    @staticmethod
+    def translate(plugin, lyrics_language, to_language):
+        plugin.config["translate"].set(
+            {
+                "provider": "deepl",
+                "api_key": FREE_KEY,
+                "to_language": to_language,
+            }
+        )
+        return plugin.translator.translate(
+            Lyrics(TEXT, language=lyrics_language), Lyrics("")
+        )
+
+    @pytest.mark.parametrize(
+        "lyrics_language, to_language",
+        [
+            ("DE", "de"),
+            ("EN", "en"),
+            ("EN", "en-gb"),
+            ("EN", "en-us"),
+            ("PT", "pt-br"),
+            ("PT", "pt-pt"),
+            ("ZH-CN", "zh-hans"),
+            ("ZH-TW", "zh-hant"),
+        ],
+    )
+    def test_not_sent(self, plugin, post, lyrics_language, to_language):
+        route = post(json=deepl_response())
+
+        result = self.translate(plugin, lyrics_language, to_language)
+
+        assert route.call_count == 0
+        assert not result.translated
+
+    @pytest.mark.parametrize(
+        "lyrics_language, to_language",
+        [
+            ("EN", "de"),
+            ("PT", "es"),
+            ("ZH-CN", "zh-hant"),
+            ("ZH-TW", "zh-hans"),
+        ],
+    )
+    def test_other_language_is_translated(
+        self, plugin, post, lyrics_language, to_language
+    ):
+        route = post(json=deepl_response("a", "b"))
+
+        result = self.translate(plugin, lyrics_language, to_language)
+
+        assert route.call_count == 1
+        assert result.translated
+
+    @pytest.mark.parametrize("language", [None, ""])
+    def test_undetected_language_is_not_the_target(self, translator, language):
+        assert not translator.is_target_language(language)
+
+
 class TestErrors:
     @staticmethod
     def translate(translator):
