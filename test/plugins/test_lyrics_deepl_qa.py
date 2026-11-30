@@ -143,10 +143,6 @@ class TestLanguageChecks:
         assert not result.translated
 
     @pytest.mark.requires_import("langdetect")
-    @pytest.mark.xfail(
-        strict=True,
-        reason="Defect D-05: regional target codes re-translate lyrics",
-    )
     @pytest.mark.parametrize("to_language", ["en-gb", "en-us"])
     def test_lyrics_in_a_regional_variant_of_the_target_are_not_sent(
         self, plugin, route, to_language
