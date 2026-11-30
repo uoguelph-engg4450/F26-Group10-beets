@@ -281,7 +281,9 @@ You should expect lyrics like this:
 
 ``beet config`` shows ``api_key`` as ``REDACTED``, so you can share its output
 without leaking your key. See DeepL's `list of supported languages`_ for the
-codes that ``to_language`` accepts.
+codes that ``to_language`` accepts. DeepL needs a variant for English and
+Portuguese, so ``en`` is sent as ``en-us`` and ``pt`` as ``pt-pt``; set
+``en-gb`` or ``pt-br`` to get the other one.
 
 Translate with Azure
 ~~~~~~~~~~~~~~~~~~~~

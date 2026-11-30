@@ -143,3 +143,16 @@ class TranslatorAPI:
 
         detectedLanguage: TranslatorAPI.Language
         translations: list[TranslatorAPI.Translation]
+
+
+class DeepLAPI:
+    class Translation(TypedDict):
+        """One translated text returned by the DeepL API."""
+
+        detected_source_language: str
+        text: str
+
+    class Response(TypedDict):
+        """Response from the DeepL translate endpoint."""
+
+        translations: list[DeepLAPI.Translation]

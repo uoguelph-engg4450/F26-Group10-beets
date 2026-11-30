@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from beets.logging import BeetsLogger as Logger
 
     from ._typing import (
+        DeepLAPI,
         GeniusAPI,
         GoogleCustomSearchAPI,
         JSONDict,
@@ -1054,6 +1055,10 @@ class Translator(LyricsRequestHandler):
         trans_by_text = dict(zip(unique_texts, translations))
         return [trans_by_text.get(t, "") for t in texts]
 
+    def is_target_language(self, language: str | None) -> bool:
+        """Return whether lyrics in ``language`` are already in the target."""
+        return language == self.to_language
+
     def translate(self, lyrics: Lyrics, old_lyrics: Lyrics) -> Lyrics:
         """Translate the given lyrics to the target language.
 
@@ -1070,7 +1075,7 @@ class Translator(LyricsRequestHandler):
             self.info("🔵 Translations already exist")
             return old_lyrics
 
-        if (lyrics_language := lyrics.language) == self.to_language:
+        if self.is_target_language(lyrics_language := lyrics.language):
             self.info(
                 "🔵 Lyrics are already in the target language {.to_language}",
                 self,
@@ -1092,6 +1097,123 @@ class Translator(LyricsRequestHandler):
                 self.info("🟢 Translated lyrics to {.to_language}", self)
 
         return lyrics
+
+
+@dataclass
+class DeepLTranslator(Translator):
+    """Translate lyrics with the DeepL API.
+
+    Keys of DeepL's free plan end in ``:fx`` and only work on the free server,
+    so the server is chosen from the key.
+    """
+
+    FREE_URL = "https://api-free.deepl.com/v2/translate"
+    PRO_URL = "https://api.deepl.com/v2/translate"
+    #: DeepL accepts at most this many texts in one request.
+    BATCH_SIZE = 50
+
+    SERVICE: ClassVar[str] = "DeepL"
+    ERROR_BY_STATUS: ClassVar[dict[int, type[TranslatorHTTPError]]] = {
+        HTTPStatus.FORBIDDEN: InvalidAPIKeyError,
+        456: QuotaExceededError,
+    }
+
+    #: Target languages DeepL documents. A code outside this list is refused
+    #: before any request is sent.
+    TARGET_LANGUAGES: ClassVar[frozenset[str]] = frozenset(
+        {
+            *("AR", "BG", "CS", "DA", "DE", "EL", "EN-GB", "EN-US", "ES"),
+            *("ES-419", "ET", "FI", "FR", "HE", "HU", "ID", "IT", "JA"),
+            *("KO", "LT", "LV", "NB", "NL", "PL", "PT-BR", "PT-PT", "RO"),
+            *("RU", "SK", "SL", "SV", "TH", "TR", "UK", "VI", "ZH"),
+            *("ZH-HANS", "ZH-HANT"),
+        }
+    )
+    #: Codes that beets users or language detection use, mapped to the code
+    #: DeepL expects. DeepL no longer accepts plain EN or PT as a target.
+    LANGUAGE_ALIASES: ClassVar[dict[str, str]] = {
+        "EN": "EN-US",
+        "PT": "PT-PT",
+        "NO": "NB",
+        "ZH-CN": "ZH-HANS",
+        "ZH-TW": "ZH-HANT",
+        "IW": "HE",
+    }
+
+    def __post_init__(self) -> None:
+        self.TRANSLATE_URL = (
+            self.FREE_URL if self.api_key.endswith(":fx") else self.PRO_URL
+        )
+
+    @classmethod
+    def deepl_language(cls, code: str) -> str:
+        """Return the DeepL target language code for a beets language code.
+
+        Raise :class:`UnsupportedLanguageError` for a language DeepL cannot
+        translate to.
+        """
+        deepl_code = cls.LANGUAGE_ALIASES.get(code, code)
+        if deepl_code not in cls.TARGET_LANGUAGES:
+            raise UnsupportedLanguageError(
+                f"DeepL cannot translate to {code!r}. Check"
+                " translate.to_language."
+            )
+
+        return deepl_code
+
+    def is_target_language(self, language: str | None) -> bool:
+        """Return whether lyrics in ``language`` are already in the target.
+
+        Language detection gives a plain code such as ``EN`` or ``PT``, while
+        the target may name a variant such as ``EN-GB`` or ``PT-BR``. A plain
+        code matches every variant of its language, but two different
+        variants, such as Simplified and Traditional Chinese, do not match.
+        """
+        if not language:
+            return False
+
+        def variant_code(code: str) -> str:
+            return (
+                self.LANGUAGE_ALIASES.get(code, code) if "-" in code else code
+            )
+
+        lang, target = variant_code(language), variant_code(self.to_language)
+        lang_base, _, lang_variant = lang.partition("-")
+        target_base, _, target_variant = target.partition("-")
+        return lang_base == target_base and (
+            lang_variant == target_variant
+            or not (lang_variant and target_variant)
+        )
+
+    def get_translations(self, texts: Iterable[str]) -> list[str]:
+        """Return translations for the given texts.
+
+        Each unique line is sent as a separate text, so DeepL keeps the lines
+        apart and there is no separator that could get translated. Blank lines
+        are not sent.
+        """
+        texts = list(texts)
+        target_lang = self.deepl_language(self.to_language)
+        unique_texts = list(dict.fromkeys(t for t in texts if t.strip()))
+        translations: list[str] = []
+        for start in range(0, len(unique_texts), self.BATCH_SIZE):
+            batch = unique_texts[start : start + self.BATCH_SIZE]
+            data: DeepLAPI.Response = self.post_json(
+                self.TRANSLATE_URL,
+                # The key goes in a header, never in the URL, which is logged.
+                headers={"Authorization": f"DeepL-Auth-Key {self.api_key}"},
+                json={"text": batch, "target_lang": target_lang},
+            )
+            if len(data["translations"]) != len(batch):
+                # Reported as a response that could not be understood.
+                raise IndexError(
+                    f"{len(batch)} lines sent, but"
+                    f" {len(data['translations'])} translations received"
+                )
+            translations.extend(t["text"] for t in data["translations"])
+
+        trans_by_text = dict(zip(unique_texts, translations))
+        return [trans_by_text.get(t, "") for t in texts]
 
 
 class LRCMux(Backend):
@@ -1223,7 +1345,10 @@ BACKEND_BY_NAME = {
 }
 
 #: Translation providers that can be chosen with ``translate.provider``.
-TRANSLATOR_BY_NAME: dict[str, type[Translator]] = {"azure": Translator}
+TRANSLATOR_BY_NAME: dict[str, type[Translator]] = {
+    "azure": Translator,
+    "deepl": DeepLTranslator,
+}
 DEFAULT_TRANSLATOR = "azure"
 
 
