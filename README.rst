@@ -1,19 +1,62 @@
 .. note::
 
-    **ENGG 4450 Group 10, Assignment 4:** check out ``v-g10-a4`` for the DeepL
-    lyrics translation feature (beets issue #5646). The test suite is in
-    ``test/``, with DeepL backend and QA tests in
-    ``test/plugins/test_lyrics_deepl.py`` and
-    ``test/plugins/test_lyrics_deepl_qa.py``. These tests mock the DeepL API and
-    run without an API key.
+    **ENGG 4450 Group 10, final release:** check out the tag ``v-g10-a4``. It
+    contains our fixes for beets issues #6961 and #6984 (Assignment 2) and our
+    new feature, DeepL as a second translation provider for lyrics in the
+    ``lyrics`` plugin (beets issue #5646, Assignment 4).
 
-    From a fresh clone, check out the tag and run the tests:
+    **1. Install.** You need Git, Python 3.10 or newer and uv
+    (https://docs.astral.sh/uv/). From a fresh clone:
 
     ::
 
+        git clone https://github.com/uoguelph-engg4450/F26-Group10-beets.git
+        cd F26-Group10-beets
         git checkout v-g10-a4
         uv sync --locked --group test --extra lyrics
+
+    **2. Configure.** Run ``uv run beet config -e`` to open the configuration
+    file (``uv run beet config -p`` prints where it is), and add:
+
+    ::
+
+        directory: ~/beets-test/music
+        library: ~/beets-test/library.db
+        plugins: lyrics
+        lyrics:
+          translate:
+            provider: deepl
+            api_key: YOUR_DEEPL_API_KEY
+            to_language: de
+
+    A free DeepL API key comes from https://www.deepl.com/pro-api (free keys end
+    in ``:fx``). Never commit your key to the repository. Leaving out
+    ``provider`` keeps the default, Azure.
+
+    **3. Run.** Import a song, then fetch and translate its lyrics:
+
+    ::
+
+        uv run beet import -A path/to/song.mp3
+        uv run beet lyrics -f -p "song title"
+
+    The output shows ``Translated lyrics to DE`` and each lyric line followed by
+    its translation. If the song file has no artist or title tags, set them
+    first with ``uv run beet modify -y title="..." artist="..."``. With a wrong
+    key, beets warns that the key was rejected and saves the lyrics
+    untranslated. The full user guide is in ``docs/plugins/lyrics.rst``.
+
+    **4. Test.** The tests mock the DeepL API, so they need no key or network:
+
+    ::
+
         uv run pytest test/plugins/test_lyrics_deepl.py test/plugins/test_lyrics_deepl_qa.py
+        uv run pytest test/plugins/test_lyrics_translation_baseline.py test/plugins/test_lyrics_translator_whitebox.py
+        uv run pytest test
+
+    The first two commands run the feature's tests. The last runs the full beets
+    suite; ``test_no_write_permission`` fails only when the suite runs as root
+    (a known environment issue that also happens without our changes).
 
 .. note::
 
