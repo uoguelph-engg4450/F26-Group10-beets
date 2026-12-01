@@ -1,5 +1,22 @@
 .. note::
 
+    **ENGG 4450 Group 10, Assignment 4:** check out ``v-g10-a4`` for the DeepL
+    lyrics translation feature (beets issue #5646). The test suite is in
+    ``test/``, with DeepL backend and QA tests in
+    ``test/plugins/test_lyrics_deepl.py`` and
+    ``test/plugins/test_lyrics_deepl_qa.py``. These tests mock the DeepL API and
+    run without an API key.
+
+    From a fresh clone, check out the tag and run the tests:
+
+    ::
+
+        git checkout v-g10-a4
+        uv sync --locked --group test --extra lyrics
+        uv run pytest test/plugins/test_lyrics_deepl.py test/plugins/test_lyrics_deepl_qa.py
+
+.. note::
+
     **ENGG 4450 Group 10, Assignment 2:** the release to mark is the tag
     ``v2.14.1-g10-a2``. It contains our fixes for beets issues #6961 and #6984.
     To get it:
